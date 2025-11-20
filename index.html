@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="no">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Hindu Quest - Demo</title>
+<style>
+  :root{
+    --bg:#081520; --panel:rgba(0,0,0,0.55); --accent:#ffd47a; --danger:#e74c3c;
+  }
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial;background:var(--bg);color:#fff}
+  #overlayMenu{
+    position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(180deg,rgba(0,0,0,0.6),rgba(0,0,0,0.85));z-index:40;flex-direction:column;
+  }
+  h1{margin:0 0 12px 0;font-size:40px}
+  button{padding:12px 20px;border-radius:10px;border:2px solid rgba(255,255,255,0.08);background:#0b1220;color:#fff;cursor:pointer}
+  #gameWrap{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:8px}
+  canvas{background:linear-gradient(#102033,#041124);border:4px solid rgba(255,255,255,0.03);border-radius:10px}
+  #hud{width:1000px;max-width:95vw;display:flex;justify-content:space-between;align-items:center;padding:8px 12px;box-sizing:border-box}
+  .bar{height:12px;background:rgba(255,255,255,0.08);border-radius:6px;overflow:hidden;width:220px;margin-left:8px}
+  .barInner{height:100%;background:lime;width:100%}
+  #leftUI,#rightUI{display:flex;align-items:center;gap:8px}
+  #qaPanel{
+    position:fixed;right:10px;top:80px;width:320px;background:var(--panel);padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);
+    max-height:60vh;overflow:auto;font-size:14px;z-index:50;
+  }
+  .qaItem{padding:8px;background:rgba(255,255,255,0.02);margin-bottom:8px;border-radius:6px}
+  #controlsHelp{font-size:13px;opacity:0.9}
+  #msg{position:fixed;left:50%;transform:translateX(-50%);top:12px;background:rgba(0,0,0,0.6);padding:10px 14px;border-radius:8px;border:1px solid rgba(255,255,255,0.04)}
+  footer {position:fixed;left:12px;bottom:10px;font-size:13px;opacity:0.8}
+  .enemyHP{height:8px;background:rgba(0,0,0,0.25);border-radius:4px;overflow:hidden;margin-top:6px}
+  .enemyHPinner{height:100%;background:#f39c12;width:100%}
+  .center{display:flex;flex-direction:column;align-items:center}
+</style>
+</head>
+<body>
+
+<div id="overlayMenu">
+  <h1>Hindu Quest — Demoversjon</h1>
+  <div style="max-width:520px;text-align:center;margin-bottom:12px">
+    <div style="margin-bottom:8px">Spill som en menneskelig helt. Angrip fiender (Mini Pekka), beseir boss (P.E.K.K.A.) for å vinne nivået. Samle begreper for små kunnskaps-popup.</div>
+    <div id="controlsHelp">Kontroller: A/D eller ←/→ = beveg, W eller ↑ = hopp, J = angrep</div>
+  </div>
+  <div style="display:flex;gap:10px">
+    <button id="startBtn">Start Spill</button>
+    <button id="resetBtn">Nullstill spill</button>
+  </div>
+  <div style="margin-top:12px;color:rgba(255,255,255,0.7);font-size:13px">Ingen bilder inkludert (fil uten bilder). Filen er klar for GitHub — lim inn som index.html.</div>
+</div>
+
+<div id="msg" style="display:none"></div>
+
+<div id="gameWrap" style="align-items:center">
+  <div id="hud">
+    <div id="leftUI">
+      <div><strong>Spiller</strong></div>
+      <div class="bar" title="Spiller helse"><div id="playerHP" class="barInner"></div></div>
+      <div id="playerHPtext">100 / 100</div>
+    </div>
+
+    <div id="centerInfo" class="center">
+      <div id="levelText">Level 1</div>
+      <div id="scoreText" style="font-size:13px;opacity:0.9">Fiender igjen: 0</div>
+    </div>
+
+    <div id="rightUI">
+      <div><strong>Boss</strong></div>
+      <div class="bar" title="Boss helse"><div id="bossHP" class="barInner" style="background:#e74c3c;width:0%"></div></div>
+      <div id="bossHPtext">—</div>
+    </div>
+  </div>
+
+  <canvas id="gameCanvas" width="1000" height="520"></canvas>
+</div>
+
+<div id="qaPanel" aria-hidden="false">
+  <h3 style="margin:4px 0 8px 0">Q & A — Hinduiske begreper</h3>
+  <div id="qaList"></div>
+  <hr style="opacity:0.06;margin:10px 0"/>
+  <div>
+    <button id="startQuizBtn" style="width:100%">Start quiz</button>
+    <div id="quizBox" style="margin-top:8px;display:none">
+      <div id="quizQ" style="font-weight:600"></div>
+      <div id="quizChoices" style="margin-top:8px"></div>
+      <div id="quizResult" style="margin-top:8px"></div>
+    </div>
+  </div>
+</div>
+
+<footer>Lagret for lokal testing — lim rett inn i GitHub.</footer>
+
+<script>
+/* ===========================
+   GAME: uten eksterne bilder
+   - Stabil nivåsystem
+   - Mini fiender og boss
+   - Helsebarer
+   - Fiender angriper deg
+   - Q&A-panel og quiz
+   =========================== */
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+// PLAYER
+const PLAYER_MAX_HP = 100;
+let player = {
+  x:120, y:H-140, w:44, h:64,
+  vx:0, vy:0, speed:3.6,
+  hp:PLAYER_MAX_HP,
+  onGround:false,
+  attackCooldown:0
+};
+
+// ENEMIES: spawn dynamically per level
+function createMini(x) {
+  return {type:'mini', x:x, y:H-120, w:44, h:64, hp:60, alive:true, speed:1.2, attackTimer:0};
+}
+function createBoss(x) {
+  return {type:'boss', x:x, y:H-160, w:80, h:110, hp:400, alive:true, speed:0.6, attackTimer:0};
+}
+
+let enemies = [];
+let level = 1;
+let enemiesToSpawn = 0;
+let boss = null;
+let score = 0;
+let gameRunning = false;
+let gameOver = false;
+
+// Q&A data (user requested list + more)
+const qa = [
+  {q:"Hva betyr 'Atman' i hinduismen?", a:"Sjelen eller det indre selvet"},
+  {q:"Hva er 'Brahman'?", a:"Den universelle verdenssjelen"},
+  {q:"Hva er 'Trimurti'?", a:"Tre-enigheten: Brahma, Vishnu og Shiva"},
+  {q:"Hva er en 'Avatar'?", a:"En guds nedstigning i menneskelig form"},
+  {q:"Hva er 'Puja'?", a:"En hinduistisk form for tilbedelse"},
+  {q:"Hva betyr 'Dharma'?", a:"Plikt, orden og rettferdighet"},
+  {q:"Hva er 'Samsara'?", a:"Livets kretsløp av gjenfødelse"},
+  {q:"Hva er 'Karma'?", a:"Konsekvensene av handlinger"},
+  {q:"Hva er 'polyteisme'?", a:"Tro på mange guder"},
+  {q:"Hva er 'Hare Krishna'?", a:"En bevegelse som tilber Krishna gjennom mantra"}
+];
+
+// populate QA list panel
+const qaList = document.getElementById('qaList');
+qa.forEach(item=>{
+  const el = document.createElement('div');
+  el.className='qaItem';
+  el.innerHTML = `<strong>${item.q}</strong><div style="margin-top:6px;opacity:0.9">${item.a}</div>`;
+  qaList.appendChild(el);
+});
+
+/* HUD refs */
+const playerHPBar = document.getElementById('playerHP');
+const playerHPtext = document.getElementById('playerHPtext');
+const bossHPBar = document.getElementById('bossHP');
+const bossHPtext = document.getElementById('bossHPtext');
+const levelText = document.getElementById('levelText');
+const scoreText = document.getElementById('scoreText');
+
+/* controls */
+const keys = {};
+addEventListener('keydown', e => { keys[e.key] = true; });
+addEventListener('keyup', e => { keys[e.key] = false; });
+
+/* Start/reset */
+document.getElementById('startBtn').onclick = startGame;
+document.getElementById('resetBtn').onclick = resetAll;
+
+function resetAll(){
+  level = 1; score = 0; player.hp = PLAYER_MAX_HP; enemies = []; boss = null; gameRunning = false; gameOver = false;
+  updateHUD();
+  showMsg("Spillet er nullstilt");
+}
+
+function startGame(){
+  if(gameRunning) return;
+  gameRunning = true;
+  gameOver = false;
+  player.x = 120; player.y = H-140; player.vx=0; player.vy=0; player.attackCooldown = 0;
+  enemies = []; boss = null;
+  setupLevel(level);
+  hideOverlay();
+  mainLoop();
+}
+
+/* overlay handling */
+function hideOverlay(){ document.getElementById('overlayMenu').style.display = 'none'; }
+function showOverlay(){ document.getElementById('overlayMenu').style.display = 'flex'; }
+
+/* level logic */
+function setupLevel(lvl){
+  enemies = [];
+  boss = null;
+  // spawn logic: small incremental growth so no glitch; boss appears every 3 levels
+  const baseMinis = Math.min(6, 2 + lvl); // don't explode
+  enemiesToSpawn = baseMinis;
+  // spawn minis spaced out
+  for(let i=0;i<enemiesToSpawn;i++){
+    enemies.push(createMini(700 + i*140 + Math.random()*80));
+  }
+  // If level divisible by 3 => spawn a boss (final for that level)
+  if(lvl % 3 === 0){
+    boss = createBoss(1200 + (lvl-3)*30);
+  }
+  updateHUD();
+  showMsg(`Nivå ${lvl} startet! Fiender: ${enemies.length}${boss? '  Boss: P.E.K.K.A.':' '}`);
+}
+
+function updateHUD(){
+  levelText.textContent = `Level ${level}`;
+  const aliveEnemies = enemies.filter(e=>e.alive).length;
+  scoreText.textContent = `Fiender igjen: ${aliveEnemies}${boss && boss.alive ? '  | Boss lever' : ''}`;
+  const hpPct = Math.max(0, player.hp / PLAYER_MAX_HP) * 100;
+  playerHPBar.style.width = hpPct + '%';
+  playerHPtext.textContent = `${Math.max(0,player.hp)} / ${PLAYER_MAX_HP}`;
+  if(boss){
+    bossHPBar.style.width = Math.max(0, boss.hp / 400 * 100) + '%';
+    bossHPtext.textContent = `${Math.max(0,boss.hp)} / 400`;
+  } else {
+    bossHPBar.style.width = '0%';
+    bossHPtext.textContent = '—';
+  }
+}
+
+/* utility messages */
+let msgTimeout=0;
+function showMsg(txt, t=2200){
+  const M = document.getElementById('msg');
+  M.textContent = txt; M.style.display='block';
+  clearTimeout(msgTimeout);
+  msgTimeout = setTimeout(()=>{ M.style.display='none'; }, t);
+}
+
+/* physics & combat */
+const GRAV = 0.6;
+function doPhysics(dt){
+  // hmove
+  player.vx = 0;
+  if(keys['a'] || keys['ArrowLeft']) player.vx = -player.speed;
+  if(keys['d'] || keys['ArrowRight']) player.vx = player.speed;
+  if((keys['w'] || keys['ArrowUp']) && player.onGround){
+    player.vy = -12; player.onGround = false;
+  }
+  // simple jumping/gravity
+  player.vy += GRAV;
+  player.x += player.vx;
+  player.y += player.vy;
+  if(player.y + player.h > H - 40){
+    player.y = H - 40 - player.h;
+    player.vy = 0; player.onGround = true;
+  }
+  // attack cooldown
+  if(player.attackCooldown > 0) player.attackCooldown -= dt;
+  if(keys['j'] && player.attackCooldown <= 0){
+    playerAttack();
+    player.attackCooldown = 350; // ms cooldown
+  }
+}
+
+function playerAttack(){
+  // attack range in front
+  const range = 80;
+  const px = player.x + player.w/2;
+  enemies.forEach(e=>{
+    if(!e.alive) return;
+    const ex = e.x + e.w/2;
+    const dist = Math.abs(px - ex);
+    if(dist < range){
+      const damage = e.type === 'boss' ? 18 : 40;
+      e.hp -= damage;
+      e.attackTimer = 0; // stun momentarily
+      if(e.hp <= 0){ e.alive = false; score++; showMsg(e.type==='boss' ? 'Boss beseiret!' : 'Fiende nede!', 1200); }
+    }
+  });
+  // boss
+  if(boss && boss.alive){
+    const bx = boss.x + boss.w/2;
+    const distB = Math.abs(px - bx);
+    if(distB < range){ boss.hp -= 18; if(boss.hp <= 0){ boss.alive = false; showMsg('P.E.K.K.A. beseiret!'); } }
+  }
+}
+
+/* enemy AI */
+function enemyAI(dt){
+  // minis: move toward player and attack on contact
+  enemies.forEach(e=>{
+    if(!e.alive) return;
+    // move toward player
+    if(Math.abs(e.x - player.x) > 6){
+      e.x += (player.x < e.x ? -e.speed : e.speed);
+    }
+    // attack timer
+    e.attackTimer += dt;
+    if(Math.abs((e.x+e.w/2) - (player.x+player.w/2)) < 42 && e.attackTimer > 700){
+      // deal damage
+      const dmg = 8;
+      player.hp -= dmg;
+      e.attackTimer = 0;
+      showHitEffect(player.x + player.w/2, player.y + 20, 'red');
+    }
+  });
+
+  // boss: slower, stronger
+  if(boss && boss.alive){
+    if(Math.abs(boss.x - player.x) > 8){
+      boss.x += (player.x < boss.x ? -boss.speed : boss.speed);
+    }
+    boss.attackTimer += dt;
+    if(Math.abs((boss.x+boss.w/2) - (player.x+player.w/2)) < 70 && boss.attackTimer > 900){
+      player.hp -= 25;
+      boss.attackTimer = 0;
+      showHitEffect(player.x + player.w/2, player.y + 10, 'orange');
+      showMsg('Boss angriper!', 900);
+    }
+  }
+}
+
+/* small hit particle */
+let particles = [];
+function showHitEffect(x,y,color){
+  for(let i=0;i<8;i++){
+    particles.push({x:x, y:y, vx:(Math.random()-0.5)*3, vy:(Math.random()-1.5)*3, life:30 + Math.random()*20, color});
+  }
+}
+function updateParticles(){
+  for(let i=particles.length-1;i>=0;i--){
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy; p.vy += 0.12; p.life--;
+    if(p.life <= 0) particles.splice(i,1);
+  }
+}
+
+/* draw functions */
+function drawPlayer(){
+  // simple human silhouette box
+  ctx.fillStyle = '#ffd47a';
+  ctx.fillRect(player.x, player.y, player.w, player.h);
+  // head
+  ctx.fillStyle = '#ffda7a';
+  ctx.fillRect(player.x + player.w/4, player.y - 10, player.w/2, 12);
+}
+
+function drawEnemies(){
+  enemies.forEach(e=>{
+    if(!e.alive) return;
+    ctx.fillStyle = e.type === 'mini' ? '#8ecae6' : '#c1121f';
+    ctx.fillRect(e.x, e.y, e.w, e.h);
+    // hp bar
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(e.x, e.y - 10, e.w, 8);
+    const pct = Math.max(0, e.hp) / (e.type === 'mini' ? 60 : 400);
+    ctx.fillStyle = e.type === 'mini' ? '#2ecc71' : '#e74c3c';
+    ctx.fillRect(e.x, e.y - 10, e.w * pct, 8);
+  });
+
+  if(boss && boss.alive){
+    ctx.fillStyle = '#7f1d1d';
+    ctx.fillRect(boss.x, boss.y, boss.w, boss.h);
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(boss.x, boss.y - 12, boss.w, 10);
+    ctx.fillStyle = '#ff6b6b';
+    ctx.fillRect(boss.x, boss.y - 12, Math.max(0,boss.hp)/400 * boss.w, 10);
+  }
+}
+
+function drawParticles(){
+  particles.forEach(p=>{
+    ctx.globalAlpha = Math.max(0, p.life / 50);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 2.2, 0, Math.PI*2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  });
+}
+
+/* main drawing */
+function drawAll(){
+  // background
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#1b2430'); g.addColorStop(1,'#041124');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  // ground
+  ctx.fillStyle = '#223';
+  ctx.fillRect(0,H-40,W,40);
+
+  // terms (collectibles) - visible as yellow squares with label
+  ctx.fillStyle = '#ffd47a';
+  ctx.font = '12px sans-serif';
+  terms.forEach(t=>{
+    ctx.fillRect(t.x, t.y, 28, 28);
+    ctx.fillStyle = '#000'; ctx.fillText(t.name, t.x, t.y + 20); ctx.fillStyle = '#ffd47a';
+  });
+
+  // player & enemies & particles
+  drawPlayer();
+  drawEnemies();
+  drawParticles();
+}
+
+/* collecting terms */
+function collectTerms(){
+  for(let i=terms.length-1;i>=0;i--){
+    const t = terms[i];
+    if(rectOverlap(player, {x:t.x,y:t.y,w:28,h:28})){
+      // show knowledge popup by name -> find QA that matches
+      const found = qa.find(q=>q.q.toLowerCase().includes(t.name.toLowerCase()) || q.a.toLowerCase().includes(t.name.toLowerCase()));
+      showMsg(`${t.name}: ${found ? found.a : 'Et viktig begrep i hinduismen.'}`, 3000);
+      terms.splice(i,1);
+    }
+  }
+}
+
+/* rect overlap helper */
+function rectOverlap(a,b){
+  return a.x < b.x + (b.w||b.width) && a.x + a.w > b.x && a.y < b.y + (b.h||b.height) && a.y + a.h > b.y;
+}
+
+/* level completion & progression */
+function checkLevelEnd(){
+  const aliveMinis = enemies.filter(e=>e.alive).length;
+  const bossAlive = boss && boss.alive;
+  if(aliveMinis === 0 && !bossAlive){
+    // level finished
+    level++;
+    if(level > 12) level = 12; // cap
+    setupLevel(level);
+    showMsg(`Gratulerer! Nå går du til nivå ${level}`, 2000);
+  }
+}
+
+/* main loop */
+let lastTime = performance.now();
+function mainLoop(ts){
+  if(!gameRunning) return;
+  const now = ts || performance.now();
+  const dt = Math.min(40, now - lastTime); // ms
+  lastTime = now;
+
+  if(!gameOver){
+    doPhysics(dt);
+    enemyAI(dt);
+    collectTerms();
+  }
+
+  updateParticles();
+  drawAll();
+  updateHUD();
+
+  // check player death
+  if(player.hp <= 0 && !gameOver){
+    gameOver = true; gameRunning = false;
+    showOverlayGameOver();
+  }
+
+  // check level progression
+  checkLevelEnd();
+
+  requestAnimationFrame(mainLoop);
+}
+
+/* overlay game over */
+function showOverlayGameOver(){
+  document.getElementById('overlayMenu').style.display = 'flex';
+  document.getElementById('overlayMenu').querySelector('h1').textContent = 'Game Over';
+  showMsg('Du døde! Trykk Start for å prøve igjen.', 4000);
+}
+
+/* setup progression without glitches */
+function setupLevel(lvl){
+  // clear small variations & ensure reasonable spawn
+  enemies = [];
+  boss = null;
+
+  // spawn number of minis increases slowly
+  const minisCount = Math.min(6 + Math.floor((lvl-1)/1), 12); // modest growth
+  for(let i=0;i<minisCount;i++){
+    enemies.push(createMini(700 + i*90 + Math.random()*60));
+  }
+
+  // boss every 3 levels
+  if(lvl % 3 === 0){
+    boss = createBoss(1400 + (lvl-3)*20);
+  }
+
+  // place some collectible terms at predictable positions (reset per level)
+  terms = [
+    {name:'Atman',desc:'Sjelen',x:600 + lvl*10,y:H-140},
+    {name:'Karma',desc:'Konsekvens',x:900 + lvl*5,y:H-140},
+    {name:'Dharma',desc:'Plikt',x:1200 + lvl*3,y:H-140}
+  ];
+
+  // heal some player HP between levels
+  player.hp = Math.min(PLAYER_MAX_HP, player.hp + 30);
+  updateHUD();
+}
+
+/* small helpers to create enemies with per-level scaling */
+function createMini(offsetX){
+  return {type:'mini', x:offsetX, y:H-120, w:44, h:64, hp:60 + level*4, alive:true, speed:1.1 + level*0.05, attackTimer:0};
+}
+function createBoss(offsetX){
+  return {type:'boss', x:offsetX, y:H-160, w:90, h:120, hp:400 + level*40, alive:true, speed:0.5 + level*0.02, attackTimer:0};
+}
+
+/* =========================
+   QUIZ (simple)
+   ========================= */
+const startQuizBtn = document.getElementById('startQuizBtn');
+const quizBox = document.getElementById('quizBox');
+const quizQ = document.getElementById('quizQ');
+const quizChoices = document.getElementById('quizChoices');
+const quizResult = document.getElementById('quizResult');
+
+startQuizBtn.onclick = ()=>{
+  quizBox.style.display = 'block';
+  nextQuiz();
+};
+function nextQuiz(){
+  quizResult.textContent = '';
+  const idx = Math.floor(Math.random()*qa.length);
+  const q = qa[idx];
+  quizQ.textContent = q.q;
+  const wrongs = qa.filter((_,i) => i!==idx).sort(()=>0.5-Math.random()).slice(0,3).map(x=>x.a);
+  const opts = [q.a, ...wrongs].sort(()=>0.5-Math.random());
+  quizChoices.innerHTML = '';
+  opts.forEach(opt=>{
+    const b = document.createElement('button');
+    b.textContent = opt;
+    b.style.display='block'; b.style.width='100%'; b.style.marginTop='6px';
+    b.onclick = ()=> {
+      if(opt === q.a){ quizResult.textContent = 'Riktig! ✅'; setTimeout(nextQuiz,800); }
+      else { quizResult.textContent = 'Feil — prøv igjen.'; }
+    };
+    quizChoices.appendChild(b);
+  });
+}
+
+/* start initial menu: remain until player presses start */
+function init(){
+  updateHUD();
+  // ensure overlay visible
+  document.getElementById('overlayMenu').style.display = 'flex';
+  document.getElementById('overlayMenu').querySelector('h1').textContent = 'Hindu Quest — Demoversjon';
+}
+init();
+
+/* safe start handler attached to button earlier: reset overlay text back on reset */
+document.getElementById('resetBtn').addEventListener('click', ()=>{
+  document.getElementById('overlayMenu').querySelector('h1').textContent = 'Hindu Quest — Demoversjon';
+});
+
+/* small performance: ensure keyboard focus */
+window.addEventListener('click', ()=> window.focus());
+
+</script>
+</body>
+</html>
